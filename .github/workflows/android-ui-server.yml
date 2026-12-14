@@ -1,0 +1,93 @@
+name: Android UI Server Payload (fork)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/android-ui-server-stale-binder
+    paths:
+      - 'tools/apps/builtin/android-ui-server/**'
+      - 'apps/flutter/app/android/app/src/main/kotlin/app/operit/AndroidUiServer.kt'
+      - '.github/workflows/android-ui-server.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run ui-server source contracts
+        run: node --test tools/tests/android_ui_server_contracts.test.mjs
+
+  build-payload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+
+      - name: Stage standalone single-module build
+        run: |
+          set -e
+          rm -rf /tmp/uiserver-build && mkdir -p /tmp/uiserver-build
+          cp -r tools/apps/builtin/android-ui-server /tmp/uiserver-build/android-ui-server
+          cat > /tmp/uiserver-build/settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "uiserver-standalone"
+          include(":android-ui-server")
+          EOF
+          cat > /tmp/uiserver-build/build.gradle.kts <<'EOF'
+          plugins { id("com.android.application") version "8.11.1" apply false }
+          EOF
+          cat > /tmp/uiserver-build/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2500m
+          android.useAndroidX=false
+          EOF
+          echo "sdk.dir=$ANDROID_HOME" > /tmp/uiserver-build/local.properties
+          ls -R /tmp/uiserver-build | head -40
+
+      - name: Assemble android-ui-server release payload
+        working-directory: /tmp/uiserver-build
+        run: |
+          set -e
+          curl -sSL -o gradle.zip https://services.gradle.org/distributions/gradle-8.14-bin.zip
+          unzip -q gradle.zip
+          ./gradle-8.14/bin/gradle :android-ui-server:assembleRelease --no-daemon 2>&1 | tail -60
+
+      - name: Report artifacts
+        run: |
+          find /tmp/uiserver-build/android-ui-server/build/outputs -type f -printf '%p %s\n' | sort
+          APK=$(find /tmp/uiserver-build/android-ui-server/build/outputs/apk/release -name '*.apk' | head -1)
+          echo "APK=$APK"
+          unzip -l "$APK" | head -30
+
+      - name: Upload payload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: operit-ui-server-payload
+          path: |
+            /tmp/uiserver-build/android-ui-server/build/outputs/apk/release/*.apk
+            /tmp/uiserver-build/android-ui-server/build/outputs/**/*.jar
+          if-no-files-found: warn
+          retention-days: 14
