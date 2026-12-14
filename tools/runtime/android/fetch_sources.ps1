@@ -11,14 +11,11 @@ $items = @(
     @{
         Name = "busybox-1.38.0"
         Urls = @(
-            "https://busybox.net/downloads/busybox-1.38.0.tar.bz2",
-            "https://github.com/mirror/busybox/archive/refs/tags/1_38_0.tar.gz",
-            "https://ftp.gnu.org/gnu/?C=M;O=D",
+            "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
         )
         Archive = "busybox-1.38.0.tar.bz2"
         Sha256 = "34F9EA6FF8636F2C9241153B9114EEFA9E65674A45318AE1EF95BB5F31C53BB2"
         Extracted = "busybox-1.38.0"
-        ArchiveType = "bz2"
     },
     @{
         Name = "termux-proot-v5.1.107.78"
@@ -28,7 +25,6 @@ $items = @(
         Archive = "termux-proot-v5.1.107.78.tar.gz"
         Sha256 = "F3377BA49DCD833370420C34C5081B4C243ECBB85B2A9881A4F4586012599AFA"
         Extracted = "proot-5.1.107.78"
-        ArchiveType = "tgz"
     },
     @{
         Name = "talloc-2.4.3"
@@ -39,7 +35,6 @@ $items = @(
         Archive = "talloc-2.4.3.tar.gz"
         Sha256 = "DC46C40B9F46BB34DD97FE41F548B0E8B247B77A918576733C528E83ABD854DD"
         Extracted = "talloc-2.4.3"
-        ArchiveType = "tgz"
     },
     @{
         Name = "bash-5.2.37"
@@ -50,7 +45,6 @@ $items = @(
         Archive = "bash-5.2.37.tar.gz"
         Sha256 = "9599B22ECD1D5787AD7D3B7BF0C59F312B3396D1E281175DD1F8A4014DA621FF"
         Extracted = "bash-5.2.37"
-        ArchiveType = "tgz"
     }
 )
 
