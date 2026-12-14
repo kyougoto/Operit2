@@ -11,7 +11,7 @@ on:
       - '.github/workflows/android-ui-server.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   contract-tests:
@@ -65,7 +65,6 @@ jobs:
           android.useAndroidX=false
           EOF
           echo "sdk.dir=$ANDROID_HOME" > /tmp/uiserver-build/local.properties
-          ls -R /tmp/uiserver-build | head -40
 
       - name: Assemble android-ui-server release payload
         working-directory: /tmp/uiserver-build
@@ -75,19 +74,37 @@ jobs:
           unzip -q gradle.zip
           ./gradle-8.14/bin/gradle :android-ui-server:assembleRelease --no-daemon 2>&1 | tail -60
 
-      - name: Report artifacts
+      - name: Collect and summarize payload
         run: |
-          find /tmp/uiserver-build/android-ui-server/build/outputs -type f -printf '%p %s\n' | sort
+          set -e
           APK=$(find /tmp/uiserver-build/android-ui-server/build/outputs/apk/release -name '*.apk' | head -1)
           echo "APK=$APK"
-          unzip -l "$APK" | head -30
+          ls -l "$APK"
+          unzip -l "$APK"
+          mkdir -p /tmp/payload-out
+          cp "$APK" /tmp/payload-out/operit-ui-server.jar
+          sha256sum /tmp/payload-out/operit-ui-server.jar
+          base64 -w0 /tmp/payload-out/operit-ui-server.jar > /tmp/payload-out/operit-ui-server.jar.b64
+          ls -l /tmp/payload-out
 
-      - name: Upload payload APK
+      - name: Upload payload artifact
         uses: actions/upload-artifact@v4
         with:
           name: operit-ui-server-payload
           path: |
-            /tmp/uiserver-build/android-ui-server/build/outputs/apk/release/*.apk
-            /tmp/uiserver-build/android-ui-server/build/outputs/**/*.jar
-          if-no-files-found: warn
+            /tmp/payload-out/operit-ui-server.jar
+            /tmp/payload-out/operit-ui-server.jar.b64
+          if-no-files-found: error
           retention-days: 14
+
+      - name: Publish built payload to branch (small b64 file)
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p tools/release/work/android-ui-server-payload
+          cp /tmp/payload-out/operit-ui-server.jar tools/release/work/android-ui-server-payload/
+          cp /tmp/payload-out/operit-ui-server.jar.b64 tools/release/work/android-ui-server-payload/
+          git add -f tools/release/work/android-ui-server-payload
+          git commit -m "ci: publish built android-ui-server payload [skip ci]" || echo "nothing to commit"
+          git push
