@@ -5,9 +5,12 @@ on:
   push:
     branches:
       - fix/android-ui-server-stale-binder
+    paths-ignore:
+      - '.github/workflows/android-ui-server.yml'
+      - 'tools/release/work/**'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android-runtime:
@@ -71,11 +74,12 @@ jobs:
   build-android:
     needs: build-android-runtime
     runs-on: windows-2025
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       RUSTFLAGS: -Awarnings
       RUST_TOOLCHAIN_VERSION: 1.95.0
       FVM_VERSION: 4.3.0
+      FORK_APPLICATION_ID: app.operit.fork
 
     steps:
       - name: Checkout
@@ -86,6 +90,23 @@ jobs:
         with:
           name: operit2-android-runtime-${{ github.sha }}
           path: apps/flutter/app/android/app/src/main
+
+      - name: Rewrite applicationId for fork package
+        shell: pwsh
+        run: |
+          $path = "apps/flutter/app/android/app/build.gradle.kts"
+          $content = Get-Content -Raw -Path $path
+          $old = 'applicationId = if (operitExternalRuntime) "app.operit.module" else "app.operit"'
+          $new = 'applicationId = providers.gradleProperty("operitApplicationId").getOrElse(if (operitExternalRuntime) "app.operit.module" else "app.operit")'
+          if ($content.Contains($old)) {
+            $content = $content.Replace($old, $new)
+            Set-Content -Path $path -Value $content -NoNewline -Encoding utf8
+            Write-Host "patched applicationId"
+          } elseif ($content.Contains($new)) {
+            Write-Host "applicationId patch already present"
+          } else {
+            throw "applicationId pattern not found in $path"
+          }
 
       - name: Install bootstrap Dart
         uses: dart-lang/setup-dart@v1
@@ -158,8 +179,10 @@ jobs:
 
       - name: Build and package Android app
         shell: pwsh
+        env:
+          ORG_GRADLE_PROJECT_operitApplicationId: ${{ env.FORK_APPLICATION_ID }}
         run: |
-          $version = (Select-String -Path apps/flutter/app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+((\d+))\s*$').Matches
+          $version = (Select-String -Path apps/flutter/app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$').Matches
           if ($version.Count -ne 1) {
             throw "apps/flutter/app/pubspec.yaml must contain exactly one release version line"
           }
@@ -172,3 +195,25 @@ jobs:
           path: tools/release/dist/operit2-app-android-arm64-v8a-*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish APK to branch for device download
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem tools/release/dist/operit2-app-android-arm64-v8a-*.apk | Select-Object -First 1
+          if (-not $apk) { throw "No APK produced" }
+          $dest = "tools/release/work/operit2-fork-apk"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item $apk.FullName (Join-Path $dest "operit2-fork.apk") -Force
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f $dest
+          git commit -m "ci: publish fork apk [skip ci]" || Write-Host "nothing to commit"
+          git push
+
+      - name: Publish APK to branch split parts (b64) for device download
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem tools/release/dist/operit2-app-android-arm64-v8a-*.apk | Select-Object -First 1
+          if (-not $apk) { throw "No APK produced" }
+          Write-Host "APK size: $($apk.Length)"
+          Write-Host "APK sha256: $((Get-FileHash -Algorithm SHA256 $apk.FullName).Hash)"
