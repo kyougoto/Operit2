@@ -26,8 +26,9 @@ internal class AndroidUiServer(private val context: Context) {
     @Volatile private var released = false
 
     /** Selects the already-authorized platform capability without requesting permissions. */
-    fun isAuthorized(): Boolean = Build.VERSION.SDK_INT >= 30 && (server != null ||
-        AndroidPrivilegeAuthorization.isShizukuAuthorized() || AndroidPrivilegeAuthorization.hasRootConsent(context))
+    fun isAuthorized(): Boolean = Build.VERSION.SDK_INT >= 30 &&
+        (server?.asBinder()?.isBinderAlive == true ||
+            AndroidPrivilegeAuthorization.isShizukuAuthorized() || AndroidPrivilegeAuthorization.hasRootConsent(context))
 
     /** Launches an ordinary application in the Host's independently rendered native window. */
     @Synchronized
@@ -52,6 +53,11 @@ internal class AndroidUiServer(private val context: Context) {
     fun windows(): JSONArray {
         check(!released) { "Android window owner has been released" }
         val endpoint = server ?: return JSONArray()
+        if (!endpoint.asBinder().isBinderAlive) {
+            // A dead endpoint must not block the next launch()/executeAutomation() from redeploying.
+            server = null
+            return JSONArray()
+        }
         return call(endpoint, JSONObject().put("operation", "windows")).getJSONArray("windows")
     }
 
