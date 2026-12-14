@@ -129,7 +129,10 @@ internal class AndroidUiServer(private val context: Context) {
     /** Stages a dedicated DEX archive in shell-owned tmp and receives its nonce-bound Binder. */
     private fun requireServer(): IUiServer {
         check(!released) { "Android window owner has been released" }
-        server?.let { return it }
+        server?.let { endpoint ->
+            if (endpoint.asBinder().isBinderAlive) return endpoint
+            server = null
+        }
         check(Build.VERSION.SDK_INT >= 30) { "Native Android windows require Android 11 or newer" }
         val target = when {
             AndroidPrivilegeAuthorization.isShizukuAuthorized() -> AndroidPrivilegedCommandTarget.Shizuku
